@@ -1,0 +1,72 @@
+name: Build SIS Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'SIS-Android-Fixed-Ready.zip'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build SIS APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle 8.5
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.5'
+
+      - name: Extract Android project ZIP
+        run: |
+          set -euo pipefail
+          test -s SIS-Android-Fixed-Ready.zip || { echo 'SIS-Android-Fixed-Ready.zip is missing'; exit 1; }
+          mkdir -p source
+          unzip -q SIS-Android-Fixed-Ready.zip -d source
+          test -f source/settings.gradle || { echo 'settings.gradle not found after extraction'; exit 1; }
+
+      - name: Check JavaScript syntax
+        working-directory: source
+        run: |
+          node --check app/src/main/assets/www/js/db.js
+          node --check app/src/main/assets/www/js/app.js
+
+      - name: Build debug APK
+        working-directory: source
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Verify and rename APK
+        working-directory: source
+        run: |
+          set -e
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK" || { echo 'APK was not generated'; exit 1; }
+          cp "$APK" "$GITHUB_WORKSPACE/SIS-BUPH-Hadejia.apk"
+          ls -lh "$GITHUB_WORKSPACE/SIS-BUPH-Hadejia.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIS-BUPH-Hadejia-APK
+          path: SIS-BUPH-Hadejia.apk
+          if-no-files-found: error
+          retention-days: 30
